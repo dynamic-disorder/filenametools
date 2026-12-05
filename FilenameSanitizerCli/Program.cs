@@ -4,14 +4,14 @@ namespace FilenameSanitizerCli;
 
 internal sealed class Program
 {
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
         var (workingFolder, semiCommaSeparatedPatterns) = ParseArguments(args);
 
         if (string.IsNullOrEmpty(workingFolder))
         {
             ShowHelp();
-            return;
+            return 2;
         }
 
         var filenameSanitizer = new FilenameSanitizer.FilenameNormalizer(workingFolder);
@@ -25,7 +25,7 @@ internal sealed class Program
             var resolvedFolder = ResolveAndValidateFolder(workingFolder, filenameSanitizer);
             if (resolvedFolder == null)
             {
-                return;
+                return 1;
             }
 
             // Update working folder with resolved path
@@ -45,12 +45,15 @@ internal sealed class Program
             Console.WriteLine($"Error: {ex.Message}");
             filenameSanitizer.Logger.Errors.Add(ex.Message);
             Console.ResetColor();
+            return 1;
         }
         finally
         {
             PrintCompletion(filenameSanitizer.Logger);
         }
 
+        // A script must be able to tell a clean run from a batch that skipped files or failed rows.
+        return filenameSanitizer.Logger.HasErrors ? 1 : 0;
     }
 
     /// <summary>

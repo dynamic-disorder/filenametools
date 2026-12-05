@@ -217,13 +217,35 @@ public class FilenameNormalizer : IFilenameSanitizer
         var filename = Path.GetFileName(file);
         var sanitizedFilename = RemovePatternsFromFilename(filename, patterns);
 
-        if (!ShouldRenameFile(file, sanitizedFilename))
+        if (!ShouldRenamePatternFile(file, sanitizedFilename))
         {
             Logger.Info.Add($"Skipping file: {file}");
             return;
         }
 
         TryRenameFile(file, sanitizedFilename);
+    }
+
+    /// <summary>
+    ///     Decides whether a pattern-stripped name differs from the original, which is the only
+    ///     reason to rename in pattern mode. The ordinary sanitise path keeps its own predicate.
+    /// </summary>
+    private bool ShouldRenamePatternFile(string originalFile, string strippedFilename)
+    {
+        if (string.IsNullOrWhiteSpace(strippedFilename))
+        {
+            Logger.Errors.Add($"File '{originalFile}' would become an empty filename after removing patterns. Skipping.");
+            return false;
+        }
+
+        var originalFilename = Path.GetFileName(originalFile);
+        if (string.Equals(strippedFilename, originalFilename, StringComparison.Ordinal))
+        {
+            Logger.Info.Add($"No patterns matched in '{originalFilename}'. Skipping.");
+            return false;
+        }
+
+        return true;
     }
 
     private string RemovePatternsFromFilename(string filename, string[] patterns)
@@ -241,6 +263,14 @@ public class FilenameNormalizer : IFilenameSanitizer
 
     private string GetSanitizerSettingsInfo(ILogger logger)
     {
+        var settingsFile = _fileSystem.Combine(
+            AppDomain.CurrentDomain.BaseDirectory,
+            SanitizerConstants.SanitizerSettingsFile);
+        if (!_fileSystem.FileExists(settingsFile))
+        {
+            return $"settings file not found: {SanitizerConstants.SanitizerSettingsFile}";
+        }
+
         try
         {
             var settingsLoader = new SanitizerSettingsLoader(_fileSystem, logger);
@@ -250,23 +280,31 @@ public class FilenameNormalizer : IFilenameSanitizer
                 : "none";
             return $"sanitizer_settings.json: ReplacementCharacter = \"{settings.ReplacementCharacter}\", ExcludedCharacters = [{excludedChars}]";
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            return "Settings file not found or could not be parsed.";
+            return $"settings file could not be read: {ex.Message}";
         }
     }
 
     private string GetReplacementPatternsCountInfo()
     {
+        var patternsFile = _fileSystem.Combine(
+            AppDomain.CurrentDomain.BaseDirectory,
+            SanitizerConstants.SanitizerReplacePatternsFile);
+        if (!_fileSystem.FileExists(patternsFile))
+        {
+            return $"replacement patterns file not found: {SanitizerConstants.SanitizerReplacePatternsFile}";
+        }
+
         try
         {
             var patternLoader = new PatternLoader(_fileSystem);
             var patterns = patternLoader.LoadReplacementPatterns();
             return $"sanitizer_replace_patterns.txt: {patterns.Count} replacement pattern lines";
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return "Replacement patterns file not found or could not be read.";
+            return $"replacement patterns file could not be read: {ex.Message}";
         }
     }
 }

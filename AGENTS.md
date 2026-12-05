@@ -2,9 +2,9 @@
 
 | | |
 | :--- | :--- |
-| **Need** | A session with no memory of this repository: the three projects, the one casing rule that breaks Linux builds, the sanitisation contract, and the defect that is documented but not yet fixed. |
+| **Need** | A session with no memory of this repository: the three projects, the one casing rule that breaks Linux builds, the sanitisation contract, and how the CLI reports success. |
 | **Why** | The library decides what a filename may contain across three platforms. A wrong assumption either corrupts a real folder or silently skips a project at restore and fails at compile time. |
-| **What** | Project layout, the casing rule, build/test/run, the cross-platform sanitisation contract, the configuration files, the pattern-mode defect, and the machine-level agent configuration it relies on. Deliberately not repeated: `.editorconfig`, which owns formatting. |
+| **What** | Project layout, the casing rule, build/test/run, the cross-platform sanitisation contract, the configuration files, pattern mode and the exit-code contract, and the machine-level agent configuration it relies on. Deliberately not repeated: `.editorconfig`, which owns formatting. |
 | **DoD** | A session can build and test the solution, change sanitisation behaviour without breaking portability, and say where the gate and the skills come from. |
 | **Top risk** | Renaming or re-casing a project directory without updating every `ProjectReference`, which builds on Windows and fails on Linux — the primary platform. |
 
@@ -78,15 +78,13 @@ The sets behind the union, so a change to either side is checked against both:
 Filesystem operations are destructive here. Run the CLI against a scratch folder first, or take a backup:
 a rename applied to the wrong pass is not undoable from the log.
 
-## Known defect — pattern mode is gated by the wrong predicate
+## Pattern mode
 
-`FilenameNormalizer.RenameFileRemovingPatternsIfNeeded` (line 220) calls `ShouldRenameFile`, whose body asks `_sanitizer.IsFilenameSanitized(originalFilename)` (line 206). Any already-clean name satisfies that, so `prefix-test.txt` is logged as "already sanitized" instead of becoming `test.txt`.
+`FilenameNormalizer.RenameFileRemovingPatternsIfNeeded` decides whether to rename by comparing the pattern-stripped name with the original (`ShouldRenamePatternFile`), not by `IsFilenameSanitized`. A clean name such as `prefix-test.txt` therefore becomes `test.txt`, and a name no pattern touches is skipped. The ordinary sanitise path keeps its own `IsFilenameSanitized` gate.
 
-The consequence: **patterns only take effect on files that also contain an invalid character.** The same gate sits in the ordinary sanitise path (line 157), so both are affected.
+`RenameFilesRemovingPatterns_WithRealSanitizerAndFileOnDisk_RemovesPattern` pins this with a real sanitizer, a real file system and a file on disk. The older test faked `IsFilenameSanitized` to `false`, which hid the defect.
 
-The fix is to compare the pattern-stripped name against the original instead of consulting `IsFilenameSanitized`. Nothing in the repository asserts the correct behaviour yet — a regression test belongs with the fix.
-
-Do not describe the current behaviour as working around it: the CLI advertises pattern stripping, and this is a defect against that.
+The CLI reports its result: exit 0 when nothing was logged as an error, 1 when a run logged errors or the folder is missing, and 2 for a usage error such as no arguments.
 
 ## The commit gate
 
@@ -119,7 +117,7 @@ mkdir -p /tmp/sanitize-check && touch /tmp/sanitize-check/prefix-test.txt
 dotnet run --project FilenameSanitizerCli -- /tmp/sanitize-check 'prefix-'
 ```
 
-The documented defect means `prefix-test.txt` stays unchanged and the log says "already sanitized"; a fix must make it become `test.txt`.
+A correct run turns `prefix-test.txt` into `test.txt`. The suite is the authority on the count, and its pattern test uses a real file on disk.
 
 ## Known drift — do not rediscover these
 

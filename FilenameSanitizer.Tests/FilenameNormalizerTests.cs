@@ -100,6 +100,40 @@ public class FilenameNormalizerTests
     }
 
     /// <summary>
+    /// Verifies pattern removal on a clean name with the real sanitizer and a real file on disk.
+    /// This is the path the faked sanitizer used to hide.
+    /// </summary>
+    [Fact]
+    public void RenameFilesRemovingPatterns_WithRealSanitizerAndFileOnDisk_RemovesPattern()
+    {
+        // Given: a real folder holding a name that is already OS-valid
+        var folder = Path.Combine(Path.GetTempPath(), "FilenameSanitizerE2E-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var source = Path.Combine(folder, "prefix-test.txt");
+        File.WriteAllText(source, "content");
+        try
+        {
+            var fileSystem = new FileSystem();
+            var settingsLoader = A.Fake<ISanitizerSettingsLoader>();
+            A.CallTo(() => settingsLoader.LoadFromFile(A<string>.Ignored)).Returns(new SanitizerSetting());
+            var sanitizer = new Sanitizer(settingsLoader, new PatternLoader(fileSystem), fileSystem);
+            var sut = new FilenameNormalizer(folder, sanitizer, fileSystem);
+
+            // When: the pattern is removed from the clean name
+            sut.RenameFilesRemovingPatterns("prefix-");
+
+            // Then: the file on disk is renamed and the operation reports no error
+            File.Exists(Path.Combine(folder, "test.txt")).ShouldBeTrue();
+            File.Exists(source).ShouldBeFalse();
+            sut.Logger.HasErrors.ShouldBeFalse();
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>
     /// Verifies that renaming in a folder that does not exist logs an error instead of touching files.
     /// </summary>
     [Fact]

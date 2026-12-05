@@ -147,6 +147,42 @@ public class SanitizerTests
     }
 
     /// <summary>
+    /// Verifies that a long non-ASCII name is truncated by UTF-8 bytes while keeping its extension.
+    /// </summary>
+    [Fact]
+    public void SanitizeFilename_LongNonAsciiName_TruncatesByUtf8Bytes()
+    {
+        // Given: 200 two-byte characters and a short extension (404 UTF-8 bytes, 204 chars)
+        Sanitizer sut = SetUpSut();
+        var input = new string('ä', 200) + ".txt";
+
+        // When: sanitizing the name
+        var actual = sut.SanitizeFilename(input);
+
+        // Then: the result fits the byte limit and keeps the extension
+        System.Text.Encoding.UTF8.GetByteCount(actual).ShouldBeLessThanOrEqualTo(SanitizerConstants.MaxPosixNameLength);
+        actual.EndsWith(".txt", StringComparison.Ordinal).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// Verifies that an extension longer than the limit still yields a legal, bounded name.
+    /// </summary>
+    [Fact]
+    public void SanitizeFilename_ExtensionLongerThanLimit_ReturnsBoundedName()
+    {
+        // Given: an extension that alone exceeds the POSIX byte limit
+        Sanitizer sut = SetUpSut();
+        var input = "name." + new string('x', SanitizerConstants.MaxPosixNameLength + 10);
+
+        // When: sanitizing the name
+        var actual = sut.SanitizeFilename(input);
+
+        // Then: the fallback truncates the whole name instead of returning the overlong input
+        actual.ShouldNotBeNullOrEmpty();
+        System.Text.Encoding.UTF8.GetByteCount(actual).ShouldBeLessThanOrEqualTo(SanitizerConstants.MaxPosixNameLength);
+    }
+
+    /// <summary>
     /// Verifies that a name is reported as sanitised only when it already matches the sanitised form.
     /// </summary>
     [Theory]

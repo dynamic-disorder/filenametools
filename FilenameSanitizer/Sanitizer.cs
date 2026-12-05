@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace FilenameSanitizer;
@@ -174,35 +175,59 @@ public class Sanitizer : ISanitizer
     }
 
     /// <summary>
-    ///     Cuts off the filename if it exceeds the maximum length for POSIX systems.
+    ///     Cuts off the filename when its UTF-8 encoding exceeds the POSIX limit.
     /// </summary>
-    /// <remarks>File extensions are preserved, but the base filename is truncated if necessary.</remarks>
-    /// <param name="filenameInput"></param>
-    /// <returns>The original file name if not too long, or the cut-off filename.</returns>
+    /// <remarks>
+    ///     The limit is bytes, not UTF-16 characters: 200 non-ASCII characters can exceed 255 bytes
+    ///     while still fitting in 255 chars. The extension is kept only when it fits on its own;
+    ///     otherwise the whole name is truncated so the result is still legal.
+    /// </remarks>
+    /// <param name="filenameInput">The filename to truncate.</param>
+    /// <returns>A name whose UTF-8 length is at most <see cref="SanitizerConstants.MaxPosixNameLength"/>.</returns>
     private string CutOffTooLong(string filenameInput)
     {
-        var filename = filenameInput;
-        if (filename.Length <= SanitizerConstants.MaxPosixNameLength)
+        if (Encoding.UTF8.GetByteCount(filenameInput) <= SanitizerConstants.MaxPosixNameLength)
         {
-            return filename;
-        }
-
-        var extension = _fileSystem.GetExtension(filename);
-        var baseFilename = _fileSystem.GetFilenameWithoutExtension(filename);
-        try
-        {
-            filename = baseFilename[..(SanitizerConstants.MaxPosixNameLength - extension.Length)] + extension;
-        }
-        catch (ArgumentOutOfRangeException exception)
-        {
-            // 'startIndex' plus 'length' indicates a position not within this instance.
-            // -or-
-            // 'startIndex' or 'length' is less than zero.
-            Console.WriteLine($"Error cutting off filename: {exception.Message}");
             return filenameInput;
         }
 
-        return filename;
+        var extension = _fileSystem.GetExtension(filenameInput);
+        var baseFilename = _fileSystem.GetFilenameWithoutExtension(filenameInput);
+        var extensionBytes = Encoding.UTF8.GetByteCount(extension);
+        var baseBudget = SanitizerConstants.MaxPosixNameLength - extensionBytes;
+
+        if (baseBudget <= 0)
+        {
+            return TruncateToUtf8Bytes(filenameInput, SanitizerConstants.MaxPosixNameLength);
+        }
+
+        return TruncateToUtf8Bytes(baseFilename, baseBudget) + extension;
+    }
+
+    /// <summary>
+    ///     Truncates text to at most the given number of UTF-8 bytes without splitting a code point.
+    /// </summary>
+    private static string TruncateToUtf8Bytes(string text, int maxBytes)
+    {
+        if (Encoding.UTF8.GetByteCount(text) <= maxBytes)
+        {
+            return text;
+        }
+
+        var builder = new StringBuilder();
+        var bytes = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (bytes + rune.Utf8SequenceLength > maxBytes)
+            {
+                break;
+            }
+
+            builder.Append(rune.ToString());
+            bytes += rune.Utf8SequenceLength;
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>
