@@ -1,0 +1,31 @@
+# Builds the sanitizer and runs its suite on every push and pull request. The suite needs a host that lets
+# the test host open its parent process; GitHub's runner does, and a local run may need the build output
+# outside the checkout.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v4
+
+      - name: Set up the .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build
+        run: dotnet build FilenameTools.sln -c Release --no-incremental
+
+      - name: Test
+        run: dotnet test FilenameTools.sln -c Release --no-build
