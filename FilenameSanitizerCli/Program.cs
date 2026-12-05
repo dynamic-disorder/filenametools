@@ -49,7 +49,7 @@ internal sealed class Program
         }
         finally
         {
-            PrintCompletion(filenameSanitizer.Logger);
+            PrintCompletion(filenameSanitizer.Logger, !filenameSanitizer.Logger.HasErrors);
         }
 
         // A script must be able to tell a clean run from a batch that skipped files or failed rows.
@@ -151,9 +151,10 @@ internal sealed class Program
     /// Prints completion messages, shows log file path and waits for a key press.
     /// </summary>
     /// <param name="logger">The <see cref="OperationLogger"/> that contains the log file path and entries.</param>
-    private static void PrintCompletion(OperationLogger logger)
+    /// <param name="succeeded">Whether the run logged no errors, so the summary does not claim success after a failure.</param>
+    private static void PrintCompletion(OperationLogger logger, bool succeeded)
     {
-        Console.WriteLine("Operation completed.");
+        Console.WriteLine(succeeded ? "Operation completed." : "Operation finished with errors.");
         Console.WriteLine($"Log file written to: {logger.LogFilePath}");
 
         // Console.ReadKey throws InvalidOperationException when stdin is redirected
